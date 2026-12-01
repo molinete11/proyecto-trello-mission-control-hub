@@ -1,0 +1,30 @@
+# Gradle
+.gradle/
+.kotlin/
+build/
+
+# IntelliJ IDEA
+.idea/
+*.iml
+*.ipr
+*.iws
+out/
+
+# VS Code
+.vscode/
+
+# Eclipse
+.classpath
+.project
+.settings/
+bin/
+
+# NetBeans
+.nb-gradle/
+
+# Sistema operativo
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
