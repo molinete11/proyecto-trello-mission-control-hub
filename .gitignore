@@ -1,7 +1,7 @@
 # Gradle
 .gradle/
+.kotlin/
 build/
-!gradle/wrapper/gradle-wrapper.jar
 
 # IntelliJ IDEA
 .idea/
@@ -10,21 +10,21 @@ build/
 *.iws
 out/
 
+# VS Code
+.vscode/
+
 # Eclipse
 .classpath
 .project
 .settings/
 bin/
 
-# VS Code
-.vscode/
-
-# Kotlin
-.kotlin/
-
-# Logs
-*.log
+# NetBeans
+.nb-gradle/
 
 # Sistema operativo
 .DS_Store
 Thumbs.db
+
+# Logs
+*.log
