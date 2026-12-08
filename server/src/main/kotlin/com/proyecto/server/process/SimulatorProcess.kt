@@ -1,0 +1,75 @@
+package com.proyecto.server.process
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import java.io.File
+import java.util.concurrent.TimeUnit
+
+/**
+ * Lanza el simulador UDP como proceso hijo con ProcessBuilder (RA1) y captura
+ * su stdout/stderr en corrutinas.
+ *
+ * El simulador se ejecuta directamente con java usando la distribucion
+ * instalada por Gradle (simulator/build/install/simulator), de forma que el
+ * proceso hijo se puede cerrar limpiamente con destroy().
+ */
+class SimulatorProcess(private val scope: CoroutineScope) {
+
+    private var process: Process? = null
+
+    /** true si el proceso hijo del simulador esta vivo. */
+    val running: Boolean get() = process?.isAlive == true
+
+    /**
+     * Lanza el simulador y captura su salida.
+     * @param projectRoot raiz del repositorio Gradle (donde esta gradlew).
+     * @return el proceso lanzado, o null si no se pudo arrancar.
+     */
+    fun start(projectRoot: File): Process? {
+        if (running) return process
+        ensureDistribution(projectRoot)
+        val javaBin = File(System.getProperty("java.home"), "bin/java").absolutePath
+        val classpath = File(projectRoot, "simulator/build/install/simulator/lib").absolutePath + File.separator + "*"
+        val builder = ProcessBuilder(javaBin, "-cp", classpath, "com.proyecto.simulator.MainKt")
+        builder.directory(projectRoot)
+        return runCatching {
+            builder.start().also {
+                process = it
+                captureOutput(it)
+                println("[server] simulador lanzado (pid=${it.pid()})")
+            }
+        }.getOrElse { error ->
+            println("[server] no se pudo lanzar el simulador: ${error.message}")
+            null
+        }
+    }
+
+    /** Captura stdout y stderr del proceso hijo en corrutinas. */
+    private fun captureOutput(proc: Process) {
+        scope.launch(Dispatchers.IO) {
+            proc.inputStream.bufferedReader().useLines { lines ->
+                lines.forEach { println("[simulator:out] $it") }
+            }
+        }
+        scope.launch(Dispatchers.IO) {
+            proc.errorStream.bufferedReader().useLines { lines ->
+                lines.forEach { println("[simulator:err] $it") }
+            }
+        }
+    }
+
+    /** Asegura que exista la distribucion instalada del simulador (installDist). */
+    private fun ensureDistribution(projectRoot: File) {
+        val lib = File(projectRoot, "simulator/build/install/simulator/lib")
+        if (lib.exists() && lib.listFiles()?.isNotEmpty() == true) return
+        println("[server] generando distribucion del simulador (installDist)...")
+        val builder = ProcessBuilder(File(projectRoot, "gradlew").absolutePath, ":simulator:installDist", "--quiet")
+        builder.directory(projectRoot)
+        val proc = builder.start()
+        proc.inputStream.bufferedReader().useLines { lines -> lines.forEach { println("[installDist] $it") } }
+        proc.errorStream.bufferedReader().useLines { lines -> lines.forEach { println("[installDist:err] $it") } }
+        proc.waitFor(5, TimeUnit.MINUTES)
+        println("[server] installDist terminado (exit=${proc.exitValue()})")
+    }
+}
