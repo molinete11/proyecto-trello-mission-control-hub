@@ -59,6 +59,35 @@ class SimulatorProcess(private val scope: CoroutineScope) {
         }
     }
 
+    /** Cierra el simulador: SIGTERM, espera y fuerza si es necesario (RA1). */
+    fun stop() {
+        val proc = process ?: return
+        if (!proc.isAlive) {
+            process = null
+            return
+        }
+        println("[server] cerrando simulador (SIGTERM)...")
+        proc.destroy()
+        if (!proc.waitFor(5, TimeUnit.SECONDS)) {
+            println("[server] el simulador no termina; fuerza con SIGKILL")
+            proc.destroyForcibly()
+            proc.waitFor(5, TimeUnit.SECONDS)
+        }
+        println("[server] simulador cerrado")
+        process = null
+    }
+
+    /** Registra un shutdown hook de la JVM que cierra el simulador limpiamente. */
+    fun registerShutdownHook() {
+        Runtime.getRuntime().addShutdownHook(
+            Thread {
+                println("[server] shutdown hook: cerrando procesos hijo...")
+                stop()
+                println("[server] cierre limpio completado")
+            },
+        )
+    }
+
     /** Asegura que exista la distribucion instalada del simulador (installDist). */
     private fun ensureDistribution(projectRoot: File) {
         val lib = File(projectRoot, "simulator/build/install/simulator/lib")
