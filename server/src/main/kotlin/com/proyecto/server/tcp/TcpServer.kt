@@ -9,6 +9,7 @@ import com.proyecto.server.security.UserService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import java.io.BufferedReader
 import java.io.PrintWriter
 import javax.net.ssl.SSLServerSocket
 import javax.net.ssl.SSLSocket
@@ -48,6 +49,7 @@ class TcpServer(
                 if (user != null) {
                     writer.println(ServerMessage.AuthOk(user.username, ClientRole.OBSERVADOR, null).encode())
                     println("[tcp] login correcto: ${user.username}")
+                    session(reader, writer, user.username)
                 } else {
                     writer.println(ServerMessage.AuthError("usuario o contrasena invalidos").encode())
                     println("[tcp] login rechazado")
@@ -55,6 +57,24 @@ class TcpServer(
             } else {
                 writer.println(ServerMessage.Error("se esperaba LOGIN:usuario;password").encode())
             }
+        }
+    }
+
+    /** Ciclo de vida de la sesion: bucle de mensajes y cierre seguro. */
+    private fun session(reader: BufferedReader, writer: PrintWriter, username: String) {
+        try {
+            while (true) {
+                val line = reader.readLine() ?: break // el cliente cerro la conexion
+                val message = line.let { ClientMessage.parse(it) } ?: continue
+                when (message) {
+                    is ClientMessage.Logout -> break
+                    else -> writer.println(ServerMessage.Error("comandos de vuelo disponibles proximamente").encode())
+                }
+            }
+        } catch (e: Exception) {
+            println("[tcp] error en la sesion de $username: ${e.message}")
+        } finally {
+            println("[tcp] sesion cerrada: $username")
         }
     }
 }
