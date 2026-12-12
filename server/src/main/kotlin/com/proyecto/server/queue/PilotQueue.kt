@@ -95,6 +95,22 @@ class PilotQueue {
         user
     }
 
+    /**
+     * Libera el turno activo si ha superado la fecha de expiracion (60s max,
+     * RA2) y concede el siguiente. Devuelve el usuario liberado o null.
+     */
+    suspend fun releaseIfExpired(): String? = mutex.withLock {
+        val expiresAt = activeExpiresAt ?: return null
+        val user = activeUser ?: return null
+        if (Instant.now() < expiresAt) return null
+        activeUser = null
+        activeToken = null
+        activeExpiresAt = null
+        publish()
+        grantNextTurn()
+        user
+    }
+
     /** Estado actual de la cola. */
     suspend fun state(): QueueState = mutex.withLock { snapshot() }
 
