@@ -38,7 +38,11 @@ fun pilotMenu(client: TlsClient, state: ClientState) {
         if (active) println("4) Liberar turno")
         println("0) Salir")
         when (readlnOrNull()?.trim()) {
-            "1" -> handle(client.send(ClientMessage.JoinQueue))
+            "1" -> {
+                val response = client.send(ClientMessage.JoinQueue)
+                handle(response)
+                if (response is ServerMessage.QueueJoined) state.queuePosition = response.position
+            }
             "2" -> if (inQueue) {
                 handle(client.send(ClientMessage.LeaveQueue))
                 state.queuePosition = null
