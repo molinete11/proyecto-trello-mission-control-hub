@@ -1,0 +1,146 @@
+openapi: "3.0.3"
+info:
+  title: Tello Mission Control Hub - Broker API
+  description: |
+    API REST del servidor central broker (RA4, API-First).
+    Expone el estado de la cola FIFO, el historial de ordenes y la telemetria
+    del dron DJI Tello en JSON.
+  version: 1.0.0
+  contact:
+    email: molinete11@users.noreply.github.com
+
+servers:
+  - url: http://localhost:8080
+    description: Broker local
+
+paths:
+  /api/v1/queue:
+    get:
+      summary: Estado de la cola FIFO de pilotos
+      description: Devuelve la posicion de cada piloto en espera y quien tiene el turno activo.
+      operationId: getQueue
+      responses:
+        "200":
+          description: Estado de la cola
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/QueueState"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/history:
+    get:
+      summary: Historial de ordenes y vuelos
+      description: Lista las ordenes ejecutadas (comando, piloto, resultado y marca temporal).
+      operationId: getHistory
+      parameters:
+        - name: limit
+          in: query
+          description: Maximo de registros a devolver (por defecto 50).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 50
+      responses:
+        "200":
+          description: Historial de ordenes
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [entries]
+                properties:
+                  entries:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/HistoryEntry"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/telemetry:
+    get:
+      summary: Ultima telemetria del dron
+      description: Instantanea de telemetria en formato Tello del ultimo paquete recibido.
+      operationId: getTelemetry
+      responses:
+        "200":
+          description: Telemetria actual del dron
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [available, tello]
+                properties:
+                  available:
+                    type: boolean
+                    description: true si hay telemetria reciente del dron.
+                  tello:
+                    type: string
+                    example: "pitch:0.0;roll:0.0;yaw:0;velX:0;velY:0;velZ:0;bat:95;height:0;temp:35;time:0"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+components:
+  schemas:
+    QueueState:
+      type: object
+      required: [activeUser, entries]
+      properties:
+        activeUser:
+          type: string
+          nullable: true
+          description: Usuario con el turno activo (null si nadie vuela).
+        entries:
+          type: array
+          description: Pilotos en espera, en orden FIFO.
+          items:
+            $ref: "#/components/schemas/QueueEntry"
+
+    QueueEntry:
+      type: object
+      required: [username, position]
+      properties:
+        username:
+          type: string
+          example: pau
+        position:
+          type: integer
+          description: Posicion en la cola (1 = primero).
+          example: 1
+
+    HistoryEntry:
+      type: object
+      required: [timestamp, username, command, result]
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+          example: "2026-12-10T17:32:11Z"
+        username:
+          type: string
+          example: pau
+        command:
+          type: string
+          example: takeoff
+        result:
+          type: string
+          enum: [ok, error, timeout, rejected]
+          example: ok
+
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+          example: "internal error"
+
+  responses:
+    InternalError:
+      description: Error interno del broker
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"

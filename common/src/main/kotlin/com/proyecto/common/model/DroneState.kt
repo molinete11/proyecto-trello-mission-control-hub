@@ -20,8 +20,12 @@ class DroneState {
     /** Instantanea del ultimo paquete de telemetria recibido (null si nunca). */
     @Volatile var lastTelemetryAt: java.time.Instant? = null
 
-    fun updateTelemetry() {
+    /** Ultimo texto de telemetria en formato Tello (para la API REST). */
+    @Volatile var lastTelloFormat: String? = null
+
+    fun updateTelemetry(telloFormat: String? = null) {
         lastTelemetryAt = java.time.Instant.now()
         connected = true
+        if (telloFormat != null) lastTelloFormat = telloFormat
     }
 }
