@@ -1,13 +1,15 @@
 package com.proyecto.client
 
+import com.proyecto.client.cli.runMenu
 import com.proyecto.client.state.ClientState
 import com.proyecto.client.tcp.TlsClient
 import com.proyecto.common.model.UserCredentials
+import com.proyecto.common.protocol.ClientMessage
 import com.proyecto.common.protocol.ServerMessage
 
 /**
- * Cliente CLI (RA3/RA5): conexion TLS al broker y login con usuario/contrasena.
- * Los menus de observador y piloto se anaden en el siguiente commit.
+ * Cliente CLI (RA3/RA5): conexion TLS al broker, login con usuario/contrasena
+ * y menus de observador/piloto segun el rol (con posicion en la cola).
  */
 fun main() {
     println("=== Tello Mission Control Hub ===")
@@ -26,7 +28,9 @@ fun main() {
             state.role = auth.role
             state.token = auth.token
             state.connected = true
-            println("Sesion iniciada: ${auth.username} (${auth.role})")
+            println("Sesion iniciada: ${auth.username} (rol: ${auth.role})")
+            state.token?.let { println("Turno activo con token: $it") }
+            runMenu(client, state)
         }
         is ServerMessage.AuthError -> println("Login rechazado: ${auth.reason}")
         null -> println("Sin respuesta del servidor")
