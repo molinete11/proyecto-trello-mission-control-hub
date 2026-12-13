@@ -1,0 +1,6 @@
+# Usuarios locales (RA5). Formato: usuario:salt:hash
+# hash = SHA-256(salt + password) en hexadecimal.
+# Contrasenas de demo: noel123 / pau123 / observador123
+noel:86be1927b2f88e07:ae19c75358a2b9ec2895b6629b73ae53d1f83b7bf775a4ab565f24bf3e68d0ec
+pau:e901eb1169748ba9:73f7ab8b2ea7dd3f65ed010c9609edf523a2c51fc8bb40e4c89eb739c91b0f64
+observador:2684457f0b97b8ad:1770244a7ec9cdff58f50d03cde0d23e59a2821f8cb1dec682b4a30132c78179
