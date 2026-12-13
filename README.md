@@ -34,8 +34,33 @@ Servidor central (broker) y cliente CLI en **Kotlin** para coordinar el acceso c
 
 Al arrancar, el servidor intenta detectar un Tello real en `192.168.10.1:8889` con un timeout corto; si no responde, pasa a modo simulación y lanza el simulador automáticamente.
 
+### Usuarios de demo
+
+| Usuario | Contraseña | Rol |
+|---|---|---|
+| `noel` | `noel123` | PILOTO |
+| `pau` | `pau123` | PILOTO |
+| `observador` | `observador123` | OBSERVADOR |
+
 ## Documentación
 
 - `docs/openapi.yaml`: especificación OpenAPI de la API del broker (API-First).
 - `docs/protocol.md` y `docs/architecture.md`: protocolo TCP/UDP y arquitectura.
 - `docs/manual-instalacion-pruebas.md`: manual de instalación y pruebas.
+
+## Equipo y reparto
+
+| Miembro | Responsabilidades |
+|---|---|
+| **Noel** (`molinete11`) | Gradle/base, modelos comunes, simulador UDP + `ProcessBuilder` + autodetección + shutdown hook, UDP dron 8889, cola FIFO + token UUID, watchdog, integración final, manual. |
+| **Pau** (`mniokok`) | Protocolo TCP, seguridad (SHA-256+salt + TLS), servidor TCP auth, cliente CLI, telemetría UDP 8890, timeout de turno, consumo de telemetría en cliente, OpenAPI + HTTP, docs técnicas, README. |
+
+Flujo de trabajo: `main` (estable) ← `develop` (integración) ← `feature/*`, todo por PR con revisión cruzada.
+
+## Cumplimiento de los RA
+
+- **RA1 (multiproceso):** autodetección del Tello real con timeout corto; simulador lanzado con `ProcessBuilder` y cerrado con shutdown hook.
+- **RA2 (concurrencia):** corrutinas + `Mutex`/`Channel` (cola FIFO), `SharedFlow` (telemetría), watchdog con aterrizaje de seguridad y sesión máxima de 60 s.
+- **RA3 (red):** TCP TLS cliente↔servidor, UDP 8889 servidor→dron, UDP 8890 dron→servidor.
+- **RA4 (API-First):** `docs/openapi.yaml` antes de la implementación; `HttpServer` con `/queue`, `/history` y `/telemetry`.
+- **RA5 (seguridad):** auth con SHA-256+salt, TLS con `SSLServerSocket`/`SSLSocket` y token UUID obligatorio en los comandos de vuelo.
