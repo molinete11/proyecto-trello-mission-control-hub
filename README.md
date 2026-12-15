@@ -27,20 +27,48 @@ Servidor central (broker) y cliente CLI en **Kotlin** para coordinar el acceso c
 ## Ejecución
 
 ```bash
-./gradlew :server:run      # servidor broker
-./gradlew :client:run      # cliente CLI
-./gradlew :simulator:run   # simulador UDP
+./gradlew :server:run      # 1) arrancar el broker
+./gradlew :client:run      # 2) arrancar un cliente (en otra terminal)
+./gradlew :simulator:run   # opcional: el servidor lo arranca solo si no hay Tello real
 ```
 
-Al arrancar, el servidor intenta detectar un Tello real en `192.168.10.1:8889` con un timeout corto; si no responde, pasa a modo simulación y lanza el simulador automáticamente.
+> El cliente CLI es interactivo: la tarea `:client:run` ya tiene la entrada estándar conectada.
 
-### Usuarios de demo
+## Uso rápido (demo)
+
+1. **Arranca el broker** (`./gradlew :server:run`). Al iniciar detecta si hay un Tello real en `192.168.10.1:8889`:
+   - si responde → modo **REAL** (controla el dron físico);
+   - si no → modo **SIMULACIÓN** y lanza el simulador UDP automáticamente con `ProcessBuilder`.
+2. **Arranca uno o varios clientes** (`./gradlew :client:run`) e inicia sesión con un usuario de prueba.
+3. **Piloto**: entra en la cola (`1`), espera a recibir el turno y envía comandos de vuelo (`takeoff`, `land`, `up/down/left/right/forward/backward/cw/ccw`). Al terminar libera el turno (`4`) o sal con `0`.
+4. **Observador**: puede consultar estado/cola y escuchar la telemetría, pero no puede enviar comandos de vuelo.
+5. La **API REST** queda disponible en `http://localhost:8080` (ver más abajo).
+
+### Usuarios de prueba
 
 | Usuario | Contraseña | Rol |
 |---|---|---|
 | `noel` | `noel123` | PILOTO |
 | `pau` | `pau123` | PILOTO |
 | `observador` | `observador123` | OBSERVADOR |
+
+Las contraseñas se guardan como `SHA-256(salt + password)` en `server/src/main/resources/users.txt` (nunca en claro).
+
+### Flujo de turno (piloto)
+
+- `JOIN_QUEUE` → el servidor asigna posición FIFO y entrega un **token UUID** cuando llega el turno.
+- Cada comando de vuelo se envía como `COMMAND:<cmd>;TOKEN:<uuid>`; el servidor lo rechaza si el token no es válido o ha expirado.
+- El turno dura como máximo **60 s** (se libera automáticamente al expirar). También se puede liberar con `RELEASE`.
+- Si el cliente piloto se desconecta teniendo el dron en vuelo, el broker ejecuta un aterrizaje de seguridad.
+
+### Modo real con dron Tello
+
+1. Enciende el Tello y conecta el ordenador a su WiFi (`TELLO-XXXXXX`, IP típica del PC `192.168.10.2`).
+2. Arranca el broker: mostrará `modo REAL` si detecta el dron.
+3. El broker entra en modo SDK (`command`), envía un *keep-alive* mientras haya un piloto volando y aterriza al liberar/desconectar.
+4. Recomendaciones: volar en interior despejado, batería suficiente (>15%) y sobre una superficie plana.
+
+Al arrancar, el servidor intenta detectar un Tello real en `192.168.10.1:8889` con un timeout corto; si no responde, pasa a modo simulación y lanza el simulador automáticamente.
 
 ## Documentación
 
