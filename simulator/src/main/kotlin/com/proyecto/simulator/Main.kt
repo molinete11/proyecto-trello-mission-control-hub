@@ -9,7 +9,7 @@ import java.net.DatagramSocket
 import java.net.InetAddress
 
 /**
- * Simulador UDP del Tello (RA1/RA3).
+ * Simulador UDP del Tello.
  *
  * - Escucha comandos en el puerto 8889 y responde "ok"/"error" como el dron real.
  * - Emite telemetria simulada de forma periodica por UDP 8890 (TelemetryEmitter).

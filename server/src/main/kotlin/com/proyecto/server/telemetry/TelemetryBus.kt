@@ -6,7 +6,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 
 /**
- * Difusion de telemetria y estado con SharedFlow (RA2): cualquier numero de
+ * Difusion de telemetria y estado con SharedFlow: cualquier numero de
  * clientes puede estar suscrito sin bloqueos ni perdida de mensajes para los
  * suscriptores lentos (replay de los ultimos mensajes y buffer acotado).
  */

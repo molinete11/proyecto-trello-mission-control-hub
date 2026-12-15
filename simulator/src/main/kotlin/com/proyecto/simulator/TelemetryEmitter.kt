@@ -13,7 +13,7 @@ import java.net.InetAddress
 import kotlin.random.Random
 
 /**
- * Emite telemetria simulada de forma periodica por UDP 8890 (RA1/RA3).
+ * Emite telemetria simulada de forma periodica por UDP 8890.
  *
  * El formato es el de la API SDK del Tello:
  *   pitch:...;roll:...;yaw:...;velX:...;velY:...;velZ:...;bat:...;height:...;temp:...;time:...

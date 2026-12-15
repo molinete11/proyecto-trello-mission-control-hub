@@ -9,13 +9,19 @@ import java.net.DatagramPacket
 import java.net.DatagramSocket
 
 /**
- * Listener de telemetria UDP (RA3): escucha el puerto 8890 donde el dron
+ * Listener de telemetria UDP: escucha el puerto 8890 donde el dron
  * (real o simulador) emite su telemetria, la parsea al modelo Telemetry y
  * notifica a los suscritos.
  */
-class TelemetryListener(private val scope: CoroutineScope) {
+class TelemetryListener(
+    private val scope: CoroutineScope,
+    droneHost: String = "192.168.10.1",
+) {
 
     private var socket: DatagramSocket? = null
+
+    /** Solo se aceptan paquetes que vienen del dron (real o simulador). */
+    private val droneAddress = java.net.InetAddress.getByName(droneHost)
 
     /** Suscritores a cada paquete de telemetria parseado. */
     private val listeners = mutableListOf<(Telemetry) -> Unit>()
@@ -35,6 +41,7 @@ class TelemetryListener(private val scope: CoroutineScope) {
                     val buffer = ByteArray(1024)
                     val packet = DatagramPacket(buffer, buffer.size)
                     udp.receive(packet)
+                    if (packet.address != droneAddress) continue // no viene del dron
                     val text = String(packet.data, 0, packet.length).trim()
                     val telemetry = Telemetry.fromTelloFormat(text) ?: continue
                     synchronized(listeners) { listeners.toList() }.forEach { it(telemetry) }

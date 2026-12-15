@@ -7,12 +7,12 @@ import com.proyecto.common.model.QueueState
 import com.proyecto.common.model.Telemetry
 
 /**
- * Protocolo TCP entre cliente y servidor (canal cifhado con TLS, RA3/RA5).
+ * Protocolo TCP entre cliente y servidor (canal cifhado con TLS).
  *
  * Cada mensaje ocupa una linea con el formato:
  *   TYPE:campo;campo;...
  *
- * Los comandos de vuelo llevan el token del turno (RA5):
+ * Los comandos de vuelo llevan el token del turno:
  *   COMMAND:<cmd>;TOKEN:<token>
  */
 
@@ -54,7 +54,10 @@ sealed interface ClientMessage {
         fun parse(line: String): ClientMessage? {
             val trimmed = line.trim()
             if (trimmed.isEmpty()) return null
-            val type = trimmed.substringBefore(':', trimmed)
+            // El separador puede ser ':' o ';' (p.ej. RELEASE;TOKEN:...), por eso
+            // el tipo se recorta en ambos.
+            val rawType = trimmed.substringBefore(':', trimmed)
+            val type = rawType.substringBefore(';', rawType)
             val payload = if (':' in trimmed) trimmed.substringAfter(':') else ""
             return when (type) {
                 "LOGIN" -> payload.split(";").takeIf { it.size == 2 }?.let { Login(it[0], it[1]) }
@@ -64,7 +67,10 @@ sealed interface ClientMessage {
                     val token = parts.getOrNull(1)?.substringAfter("TOKEN:", "")
                     if (command.isNullOrBlank() || token.isNullOrBlank()) null else FlightCommand(command, token)
                 }
-                "RELEASE" -> payload.substringAfter("TOKEN:", "").takeIf { it.isNotBlank() }?.let { Release(it) }
+                "RELEASE" -> payload
+                    .substringAfter("TOKEN:", payload)
+                    .takeIf { it.isNotBlank() }
+                    ?.let { Release(it) }
                 "JOIN_QUEUE" -> JoinQueue
                 "LEAVE_QUEUE" -> LeaveQueue
                 "STATUS" -> Status
