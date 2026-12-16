@@ -32,16 +32,20 @@ fun pilotMenu(client: TlsClient, state: ClientState) {
     while (true) {
         val inQueue = state.queuePosition != null
         val active = state.token != null
-        println("1) Entrar en la cola")
+        if (!inQueue && !active) println("1) Entrar en la cola")
         if (inQueue) println("2) Salir de la cola")
         if (active) println("3) Comando de vuelo")
         if (active) println("4) Liberar turno")
         println("0) Salir")
         when (readlnOrNull()?.trim()) {
-            "1" -> {
+            "1" -> if (!inQueue && !active) {
                 val response = client.send(ClientMessage.JoinQueue)
                 handle(response)
-                if (response is ServerMessage.QueueJoined) state.queuePosition = response.position
+                if (response is ServerMessage.QueueJoined) {
+                    state.queuePosition = response.position
+                    // Margen para que llegue el TURN_GRANTED (si la cola estaba libre).
+                    Thread.sleep(200)
+                }
             }
             "2" -> if (inQueue) {
                 handle(client.send(ClientMessage.LeaveQueue))
@@ -49,8 +53,9 @@ fun pilotMenu(client: TlsClient, state: ClientState) {
             }
             "3" -> if (active) sendFlightCommand(client, state)
             "4" -> if (active) {
-                handle(client.send(ClientMessage.Release(state.token!!)))
-                state.token = null
+                val response = client.send(ClientMessage.Release(state.token!!))
+                handle(response)
+                if (response is ServerMessage.Released) state.token = null
             }
             "0" -> return
             else -> println("Opcion no valida")
@@ -60,7 +65,7 @@ fun pilotMenu(client: TlsClient, state: ClientState) {
 
 /** Envia un comando de vuelo con el token del turno y muestra el resultado. */
 private fun sendFlightCommand(client: TlsClient, state: ClientState) {
-    print("Comando de vuelo (takeoff, land, up, down, ...): ")
+    print("Comando de vuelo (takeoff, land, up 50, cw 90, ...): ")
     val command = readlnOrNull()?.trim().orEmpty()
     val token = state.token ?: return
     val response = client.send(ClientMessage.FlightCommand(command, token))
@@ -72,17 +77,17 @@ private fun sendFlightCommand(client: TlsClient, state: ClientState) {
     }
 }
 
-/** Escucha actualizaciones de telemetria y las muestra. */
+/** Escucha actualizaciones push (telemetria, cola, turnos) y las muestra. */
 private fun listenTelemetry(client: TlsClient) {
-    println("Escuchando telemetria (Ctrl+C para salir del menu)...")
+    println("Escuchando telemetria (Ctrl+C para salir)...")
     while (true) {
-        val response = client.receive() ?: break
-        when (response) {
+        when (val response = client.nextPush(1_000)) {
             is ServerMessage.TelemetryUpdate -> println("Telemetria: ${response.telemetry.toTelloFormat()}")
             is ServerMessage.QueueUpdate -> printQueue(response)
-            is ServerMessage.DroneStatus -> printDroneStatus(response)
+            is ServerMessage.TurnGranted -> println("Turno concedido (token ${response.token})")
+            is ServerMessage.TurnRevoked -> println("Turno revocado: ${response.reason}")
             is ServerMessage.Error -> println("Error: ${response.message}")
-            else -> {}
+            else -> {} // sin novedades: seguir escuchando
         }
     }
 }
@@ -93,6 +98,9 @@ private fun handle(response: ServerMessage?) {
         is ServerMessage.QueueUpdate -> printQueue(response)
         is ServerMessage.QueueJoined -> printQueueJoined(response)
         is ServerMessage.QueueLeft -> println("Has salido de la cola")
+        is ServerMessage.TurnGranted -> println("Turno concedido (token ${response.token})")
+        is ServerMessage.TurnRevoked -> println("Turno revocado: ${response.reason}")
+        is ServerMessage.Released -> println("Turno liberado")
         is ServerMessage.Error -> println("Error: ${response.message}")
         null -> println("Sin respuesta del servidor")
         else -> println("Respuesta inesperada")
@@ -114,8 +122,30 @@ private fun printQueueJoined(joined: ServerMessage.QueueJoined) {
     println("Entrado en la cola en posicion ${joined.position}")
 }
 
+/** Aplica un mensaje push al estado local del cliente. */
+private fun applyPush(state: ClientState, message: ServerMessage) {
+    when (message) {
+        is ServerMessage.TurnGranted -> {
+            state.token = message.token
+            state.queuePosition = null
+            println("\n[servidor] Turno concedido. Ya puedes enviar comandos de vuelo.")
+        }
+        is ServerMessage.TurnRevoked -> {
+            state.token = null
+            println("\n[servidor] Turno revocado: ${message.reason}")
+        }
+        is ServerMessage.QueueUpdate -> {
+            state.queuePosition = message.state.entries
+                .firstOrNull { it.username == state.username }?.position
+        }
+        is ServerMessage.TelemetryUpdate -> state.lastTelemetry = message.telemetry
+        else -> {}
+    }
+}
+
 /** Muestra el menu segun el rol de la sesion. */
 fun runMenu(client: TlsClient, state: ClientState) {
+    client.onPush = { message -> applyPush(state, message) }
     when (state.role) {
         ClientRole.PILOTO -> pilotMenu(client, state)
         ClientRole.OBSERVADOR, null -> observerMenu(client, state)

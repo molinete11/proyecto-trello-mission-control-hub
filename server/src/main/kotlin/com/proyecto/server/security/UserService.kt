@@ -35,7 +35,9 @@ class UserService(private val usersFile: File = resolveUsersFile()) {
     /** Valida las credenciales; devuelve el usuario o null si no coinciden. */
     fun authenticate(credentials: UserCredentials): User? {
         val user = users[credentials.username] ?: return null
-        return if (hash(credentials.password, user.salt) == user.hash) user else null
+        val expected = user.hash.toByteArray()
+        val actual = hash(credentials.password, user.salt).toByteArray()
+        return if (MessageDigest.isEqual(expected, actual)) user else null
     }
 
     /** Registra un usuario nuevo (genera salt y hash) y lo persiste. */

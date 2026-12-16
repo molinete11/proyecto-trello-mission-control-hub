@@ -54,7 +54,8 @@ sealed interface ClientMessage {
         fun parse(line: String): ClientMessage? {
             val trimmed = line.trim()
             if (trimmed.isEmpty()) return null
-            val type = trimmed.substringBefore(':', trimmed)
+            // El tipo termina en ':' o ';' (p. ej. RELEASE;TOKEN:<uuid>).
+            val type = trimmed.substringBefore(':').substringBefore(';')
             val payload = if (':' in trimmed) trimmed.substringAfter(':') else ""
             return when (type) {
                 "LOGIN" -> payload.split(";").takeIf { it.size == 2 }?.let { Login(it[0], it[1]) }
@@ -64,7 +65,7 @@ sealed interface ClientMessage {
                     val token = parts.getOrNull(1)?.substringAfter("TOKEN:", "")
                     if (command.isNullOrBlank() || token.isNullOrBlank()) null else FlightCommand(command, token)
                 }
-                "RELEASE" -> payload.substringAfter("TOKEN:", "").takeIf { it.isNotBlank() }?.let { Release(it) }
+                "RELEASE" -> trimmed.substringAfter("TOKEN:", "").takeIf { it.isNotBlank() }?.let { Release(it) }
                 "JOIN_QUEUE" -> JoinQueue
                 "LEAVE_QUEUE" -> LeaveQueue
                 "STATUS" -> Status

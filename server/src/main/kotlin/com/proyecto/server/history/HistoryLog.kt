@@ -16,11 +16,11 @@ data class HistoryEntry(
  * Registro de ordenes/vuelos del broker (RA4): historial en memoria que
  * expone la API REST /api/v1/history.
  */
-class HistoryLog {
+class HistoryLog(private val maxEntries: Int = DEFAULT_MAX_ENTRIES) {
 
     private val entries = ArrayDeque<HistoryEntry>()
 
-    /** Registra una orden ejecutada. */
+    /** Registra una orden ejecutada (el historial en memoria tiene un tope). */
     @Synchronized fun record(username: String, command: String, result: String) {
         entries.addLast(
             HistoryEntry(
@@ -30,9 +30,15 @@ class HistoryLog {
                 result = result,
             ),
         )
+        while (entries.size > maxEntries) entries.removeFirst()
     }
 
-    /** Devuelve los ultimos `limit` registros (del mas reciente al mas antiguo). */
+    /** Devuelve los últimos `limit` registros (del más reciente al más antiguo). */
     @Synchronized fun recent(limit: Int): List<HistoryEntry> =
         entries.asReversed().take(limit)
+
+    companion object {
+        /** Tope de memoria del historial: 1000 órdenes. */
+        const val DEFAULT_MAX_ENTRIES = 1_000
+    }
 }

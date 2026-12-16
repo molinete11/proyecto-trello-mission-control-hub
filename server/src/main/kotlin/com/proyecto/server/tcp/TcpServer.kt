@@ -8,21 +8,24 @@ import com.proyecto.common.protocol.ServerMessage
 import com.proyecto.server.history.HistoryLog
 import com.proyecto.server.queue.FlightCommandHandler
 import com.proyecto.server.queue.PilotQueue
+import com.proyecto.server.queue.QueueEvent
 import com.proyecto.server.security.TlsContext
 import com.proyecto.server.security.UserService
 import com.proyecto.server.telemetry.TelemetryBus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.BufferedReader
 import java.io.PrintWriter
+import java.util.concurrent.ConcurrentHashMap
 import javax.net.ssl.SSLServerSocket
 import javax.net.ssl.SSLSocket
 
 /**
  * Servidor TCP seguro (RA3/RA5): acepta SSLSockets (canal cifrado con TLS),
- * autentica clientes y gestiona la sesion completa: cola FIFO, turnos con
- * token UUID, comandos de vuelo y difusion de telemetria (SharedFlow).
+ * autentica clientes y gestiona la sesión completa: cola FIFO, turnos con
+ * token UUID, comandos de vuelo y difusión de telemetría (SharedFlow).
  */
 class TcpServer(
     private val sslServerSocket: SSLServerSocket = TlsContext.createServerSocket(),
@@ -37,108 +40,156 @@ class TcpServer(
     /** Usuarios con rol de piloto (el resto, observador). */
     private val pilots = setOf("noel", "pau")
 
-    /** Arranca la aceptacion de conexiones de clientes. */
+    /** Escritores de las sesiones activas, para entregar turnos dirigidos. */
+    private val sessions = ConcurrentHashMap<String, PrintWriter>()
+
+    /** Arranca la aceptación de conexiones de clientes y el reparto de eventos. */
     fun start() {
+        scope.launch(Dispatchers.IO) { dispatchQueueEvents() }
         scope.launch(Dispatchers.IO) {
             println("[tcp] escuchando en el puerto ${sslServerSocket.localPort}")
             while (!sslServerSocket.isClosed) {
-                val socket = runCatching { sslServerSocket.accept() as SSLSocket }.getOrNull() ?: continue
+                val socket = runCatching { sslServerSocket.accept() as SSLSocket }.getOrNull()
+                if (socket == null) {
+                    if (!sslServerSocket.isClosed) delay(100) // evita bucle activo ante errores
+                    continue
+                }
                 scope.launch(Dispatchers.IO) { authenticate(socket) }
             }
             println("[tcp] servidor TCP cerrado")
         }
     }
 
-    /** Handshake TLS y login con usuario/contrasena. */
+    /** Reparte los eventos de la cola: estado a todos y turnos a su dueño. */
+    private suspend fun dispatchQueueEvents() {
+        for (event in queue.events) {
+            when (event) {
+                is QueueEvent.Updated -> TelemetryBus.emit(ServerMessage.QueueUpdate(event.state))
+                is QueueEvent.TurnGranted ->
+                    sessions[event.username]?.let { send(it, ServerMessage.TurnGranted(event.token.token)) }
+                is QueueEvent.TurnRevoked ->
+                    sessions[event.username]?.let { send(it, ServerMessage.TurnRevoked(event.reason)) }
+            }
+        }
+    }
+
+    /** Handshake TLS y login con usuario/contraseña. */
     private suspend fun authenticate(socket: SSLSocket) {
         socket.use { ssl ->
             val reader = ssl.inputStream.bufferedReader()
             val writer = PrintWriter(ssl.outputStream, true)
+            ssl.soTimeout = LOGIN_TIMEOUT_MS // evita sesiones colgadas que nunca envían LOGIN
             val line = reader.readLine()
             val message = line?.let { ClientMessage.parse(it) }
             if (message is ClientMessage.Login) {
                 val user = userService.authenticate(UserCredentials(message.username, message.password))
                 if (user != null) {
                     val role = if (user.username in pilots) ClientRole.PILOTO else ClientRole.OBSERVADOR
-                    writer.println(ServerMessage.AuthOk(user.username, role, null).encode())
-                    println("[tcp] login correcto: ${user.username} (${role})")
-                    session(reader, writer, user.username)
+                    if (sessions.putIfAbsent(user.username, writer) != null) {
+                        send(writer, ServerMessage.AuthError("el usuario ya tiene una sesión activa"))
+                        return@use
+                    }
+                    ssl.soTimeout = 0 // la sesión ya puede esperar mensajes sin límite
+                    try {
+                        send(writer, ServerMessage.AuthOk(user.username, role, null))
+                        println("[tcp] login correcto: ${user.username} ($role)")
+                        session(reader, writer, user.username)
+                    } finally {
+                        // Solo limpia si esta sesión sigue siendo la registrada.
+                        if (sessions.remove(user.username, writer)) cleanupSession(user.username)
+                    }
                 } else {
-                    writer.println(ServerMessage.AuthError("usuario o contrasena invalidos").encode())
+                    send(writer, ServerMessage.AuthError("usuario o contraseña inválidos"))
                     println("[tcp] login rechazado")
                 }
             } else {
-                writer.println(ServerMessage.Error("se esperaba LOGIN:usuario;password").encode())
+                send(writer, ServerMessage.Error("se esperaba LOGIN:usuario;password"))
             }
         }
     }
 
-    /** Ciclo de vida de la sesion: bucle de mensajes y cierre seguro. */
+    /** Ciclo de vida de la sesión: bucle de mensajes y cierre seguro. */
     private suspend fun session(reader: BufferedReader, writer: PrintWriter, username: String) {
-        // Difusion de telemetria/estado a este cliente via SharedFlow (RA2).
+        // Difusión de telemetría/estado a este cliente vía SharedFlow (RA2).
         val broadcast = scope.launch(Dispatchers.IO) {
-            TelemetryBus.messages.collect { message ->
-                writer.println(message.encode())
-            }
+            TelemetryBus.messages.collect { message -> send(writer, message) }
         }
         try {
             while (true) {
-                val line = reader.readLine() ?: break // el cliente cerro la conexion
+                val line = reader.readLine() ?: break // el cliente cerró la conexión
                 val message = line.let { ClientMessage.parse(it) } ?: continue
                 when (message) {
                     is ClientMessage.JoinQueue -> {
-                        val position = queue.join(username)
-                        writer.println(ServerMessage.QueueJoined(position).encode())
-                        queue.grantNextTurn()?.let { token ->
-                            if (token.username == username) {
-                                writer.println(ServerMessage.TurnGranted(token.token).encode())
-                            }
+                        try {
+                            val position = queue.join(username)
+                            send(writer, ServerMessage.QueueJoined(position))
+                        } catch (e: IllegalArgumentException) {
+                            send(writer, ServerMessage.Error(e.message ?: "no se pudo entrar en la cola"))
                         }
                     }
                     is ClientMessage.LeaveQueue -> {
                         queue.leave(username)
-                        writer.println(ServerMessage.QueueLeft.encode())
+                        send(writer, ServerMessage.QueueLeft)
                     }
                     is ClientMessage.FlightCommand -> {
-                        val result = flightHandler.execute(message.command, message.token)
-                        history.record(username, message.command, result.toString())
+                        val result = flightHandler.execute(username, message.command, message.token)
+                        history.record(username, message.command, resultLabel(result))
                         when (result) {
                             is FlightCommandHandler.Result.Accepted ->
-                                writer.println(ServerMessage.CmdOk(result.droneResponse).encode())
+                                send(writer, ServerMessage.CmdOk(result.droneResponse))
                             is FlightCommandHandler.Result.Rejected ->
-                                writer.println(ServerMessage.CmdError(result.code, result.message).encode())
+                                send(writer, ServerMessage.CmdError(result.code, result.message))
                             is FlightCommandHandler.Result.Timeout ->
-                                writer.println(ServerMessage.CmdError("TIMEOUT", result.message).encode())
+                                send(writer, ServerMessage.CmdError("TIMEOUT", result.message))
                         }
                     }
                     is ClientMessage.Release -> {
-                        if (queue.release(username)) writer.println(ServerMessage.Released.encode())
-                        else writer.println(ServerMessage.Error("no tienes el turno activo").encode())
+                        val turn = queue.validateToken(message.token)
+                        when {
+                            turn == null || turn.username != username ->
+                                send(writer, ServerMessage.Error("token inválido o expirado"))
+                            queue.release(username) -> send(writer, ServerMessage.Released)
+                            else -> send(writer, ServerMessage.Error("no tienes el turno activo"))
+                        }
                     }
                     is ClientMessage.Status -> sendStatus(writer)
-                    is ClientMessage.Login -> {} // login solo al inicio de la sesion
+                    is ClientMessage.Login -> {} // login solo al inicio de la sesión
                     is ClientMessage.Logout -> break
                 }
             }
         } catch (e: Exception) {
-            println("[tcp] error en la sesion de $username: ${e.message}")
+            println("[tcp] error en la sesión de $username: ${e.message}")
         } finally {
             broadcast.cancel()
-            println("[tcp] sesion cerrada: $username")
+            println("[tcp] sesión cerrada: $username")
         }
     }
 
-    /** Envia el estado del dron y la cola al cliente que lo pide. */
+    /** Libera el turno (o la espera) del usuario al desconectarse. */
+    private suspend fun cleanupSession(username: String) {
+        val revoked = queue.revokeIfActive(username, "desconexión del cliente")
+        if (!revoked) queue.leave(username)
+    }
+
+    /** Envía el estado del dron al cliente que lo pide (una sola respuesta). */
     private fun sendStatus(writer: PrintWriter) {
-        writer.println(
-            ServerMessage.DroneStatus(droneState.connected, droneState.mode, droneState.flying).encode(),
-        )
-        val state = kotlinx.coroutines.runBlocking { queue.state() }
-        writer.println(ServerMessage.QueueUpdate(state).encode())
-        droneState.lastTelloFormat?.let {
-            com.proyecto.common.model.Telemetry.fromTelloFormat(it)?.let { t ->
-                writer.println(ServerMessage.TelemetryUpdate(t).encode())
-            }
-        }
+        send(writer, ServerMessage.DroneStatus(droneState.connected, droneState.mode, droneState.flying))
+    }
+
+    /** Etiqueta del resultado según el enum documentado en OpenAPI. */
+    private fun resultLabel(result: FlightCommandHandler.Result): String = when (result) {
+        is FlightCommandHandler.Result.Accepted -> "ok"
+        is FlightCommandHandler.Result.Rejected -> "rejected"
+        is FlightCommandHandler.Result.Timeout -> "timeout"
+    }
+
+    /** Escritura serializada: varias corrutinas comparten el mismo socket. */
+    private fun send(writer: PrintWriter, message: ServerMessage) {
+        synchronized(writer) { writer.println(message.encode()) }
+    }
+
+    companion object {
+        /** Tiempo máximo (ms) para enviar LOGIN tras conectar. */
+        private const val LOGIN_TIMEOUT_MS = 30_000
     }
 }

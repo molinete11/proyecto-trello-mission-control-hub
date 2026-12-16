@@ -45,21 +45,27 @@ fun main(args: Array<String>) = runBlocking {
 }
 
 /** Procesa un comando, actualiza el estado simulado y devuelve la respuesta. */
-internal fun handleCommand(command: String, state: SimulatorState): String =
-    when (command.lowercase().trim()) {
+internal fun handleCommand(command: String, state: SimulatorState): String {
+    val parts = command.trim().lowercase().split(Regex("\\s+"))
+    val name = parts.firstOrNull().orEmpty()
+    val arg = parts.getOrNull(1)?.toDoubleOrNull()
+    // Cada comando sustituye al anterior: la velocidad no se queda pegada.
+    state.velX = 0.0; state.velY = 0.0; state.velZ = 0.0
+    return when (name) {
         "command" -> "ok" // entrar en modo SDK
-        "takeoff" -> { state.flying = true; state.velZ = 1.0; "ok" }
-        "land" -> { state.flying = false; state.height = 0.0; state.velZ = 0.0; "ok" }
-        "up" -> { state.height += 10.0; state.velZ = 1.0; "ok" }
-        "down" -> { state.height = (state.height - 10.0).coerceAtLeast(0.0); state.velZ = -1.0; "ok" }
+        "takeoff" -> { state.flying = true; state.height = state.height.coerceAtLeast(20.0); state.velZ = 1.0; "ok" }
+        "land", "emergency" -> { state.flying = false; state.height = 0.0; state.velZ = 0.0; "ok" }
+        "up" -> { state.height += arg ?: 10.0; state.velZ = 1.0; "ok" }
+        "down" -> { state.height = (state.height - (arg ?: 10.0)).coerceAtLeast(0.0); state.velZ = -1.0; "ok" }
         "left" -> { state.velX = -1.0; "ok" }
         "right" -> { state.velX = 1.0; "ok" }
         "forward" -> { state.velY = 1.0; "ok" }
         "backward" -> { state.velY = -1.0; "ok" }
-        "cw" -> { state.yaw = (state.yaw + 10.0) % 360.0; "ok" }
-        "ccw" -> { state.yaw = (state.yaw - 10.0 + 360.0) % 360.0; "ok" }
+        "cw" -> { state.yaw = (state.yaw + (arg ?: 10.0)) % 360.0; "ok" }
+        "ccw" -> { state.yaw = (state.yaw - (arg ?: 10.0) + 360.0) % 360.0; "ok" }
         else -> "error"
     }
+}
 
 /** Estado simulado del dron, que evoluciona segun los comandos recibidos. */
 internal class SimulatorState {

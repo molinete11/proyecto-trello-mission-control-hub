@@ -36,12 +36,16 @@ class ConnectionWatchdog(
         if (!droneState.connected) return
         val lastTelemetry = droneState.lastTelemetryAt ?: return
         val silentFor = Instant.now().toEpochMilli() - lastTelemetry.toEpochMilli()
-        if (silentFor > Config.WATCHDOG_TIMEOUT_MS && droneState.flying) {
+        if (silentFor <= Config.WATCHDOG_TIMEOUT_MS) return
+
+        if (droneState.flying) {
             println("[watchdog] sin telemetria hace ${silentFor}ms -> aterrizaje de seguridad")
             droneState.flying = false
             drone.sendCommand("land")
             val user = queue.revokeActive("perdida de comunicacion con el dron")
             user?.let { println("[watchdog] turno revocado a $user") }
         }
+        // Hasta que vuelva la telemetria no se considera conectado.
+        droneState.connected = false
     }
 }

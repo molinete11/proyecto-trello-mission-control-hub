@@ -48,7 +48,7 @@ fun main() = runBlocking {
     val drone = DroneUdp(detection.mode)
     val queue = PilotQueue()
     val history = HistoryLog()
-    val flightHandler = FlightCommandHandler(queue, drone)
+    val flightHandler = FlightCommandHandler(queue, drone, droneState)
 
     val telemetryListener = TelemetryListener(scope)
     telemetryListener.subscribe { telemetry ->
@@ -71,12 +71,11 @@ fun main() = runBlocking {
 
     println("[server] broker listo: TCP TLS + HTTP API + UDP dron (${detection.mode})")
 
-    // Cierre limpio al recibir Ctrl+C.
+    // Cierre limpio al recibir Ctrl+C (el simulador lo cierra su propio hook).
     Runtime.getRuntime().addShutdownHook(Thread {
         println("[server] cerrando broker...")
         api.stop()
         telemetryListener.close()
-        simulatorProcess.stop()
     })
 }
 

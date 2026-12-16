@@ -88,17 +88,25 @@ class SimulatorProcess(private val scope: CoroutineScope) {
         )
     }
 
-    /** Asegura que exista la distribucion instalada del simulador (installDist). */
+    /** Asegura que la distribución del simulador esté al día (installDist). */
     private fun ensureDistribution(projectRoot: File) {
+        val gradlew = File(projectRoot, "gradlew")
         val lib = File(projectRoot, "simulator/build/install/simulator/lib")
-        if (lib.exists() && lib.listFiles()?.isNotEmpty() == true) return
-        println("[server] generando distribucion del simulador (installDist)...")
-        val builder = ProcessBuilder(File(projectRoot, "gradlew").absolutePath, ":simulator:installDist", "--quiet")
+        if (!gradlew.exists()) {
+            // Sin wrapper (p. ej. distribución ya instalada): usar lo que haya.
+            check(lib.exists()) { "no hay gradlew ni distribución del simulador en $lib" }
+            return
+        }
+        // Se ejecuta siempre: Gradle no recompila si no hay cambios, y así el
+        // proceso hijo nunca arranca con una versión antigua del simulador.
+        println("[server] actualizando distribucion del simulador (installDist)...")
+        val builder = ProcessBuilder(gradlew.absolutePath, ":simulator:installDist", "--quiet")
         builder.directory(projectRoot)
         val proc = builder.start()
         proc.inputStream.bufferedReader().useLines { lines -> lines.forEach { println("[installDist] $it") } }
         proc.errorStream.bufferedReader().useLines { lines -> lines.forEach { println("[installDist:err] $it") } }
         proc.waitFor(5, TimeUnit.MINUTES)
         println("[server] installDist terminado (exit=${proc.exitValue()})")
+        check(proc.exitValue() == 0) { "installDist falló con exit=${proc.exitValue()}" }
     }
 }

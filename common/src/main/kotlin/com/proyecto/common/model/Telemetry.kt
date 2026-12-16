@@ -38,6 +38,9 @@ data class Telemetry(
                 if (idx <= 0) null else field.substring(0, idx).trim() to field.substring(idx + 1).trim()
             }.toMap()
 
+            // Una cadena sin pares clave:valor no es telemetría válida.
+            if (fields.isEmpty()) return null
+
             fun doubleOf(key: String): Double = fields[key]?.toDoubleOrNull() ?: 0.0
             fun intOf(key: String): Int = fields[key]?.toIntOrNull() ?: 0
 
