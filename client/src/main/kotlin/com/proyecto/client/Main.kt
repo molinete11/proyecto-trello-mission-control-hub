@@ -8,7 +8,7 @@ import com.proyecto.common.protocol.ClientMessage
 import com.proyecto.common.protocol.ServerMessage
 
 /**
- * Cliente CLI (RA3/RA5): conexion TLS al broker, login con usuario/contrasena
+ * Cliente CLI: conexion TLS al broker, login con usuario/contrasena
  * y menus de observador/piloto segun el rol (con posicion en la cola).
  */
 fun main() {

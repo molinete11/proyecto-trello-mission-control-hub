@@ -7,7 +7,7 @@ import com.proyecto.common.protocol.ClientMessage
 import com.proyecto.common.protocol.ServerMessage
 
 /**
- * Menus CLI (RA3): observador (estado/cola/telemetria) y piloto
+ * Menus CLI: observador (estado/cola/telemetria) y piloto
  * (comandos de vuelo y liberacion del turno con token).
  */
 fun observerMenu(client: TlsClient, state: ClientState) {
@@ -18,9 +18,9 @@ fun observerMenu(client: TlsClient, state: ClientState) {
         println("3) Escuchar telemetria")
         println("0) Salir")
         when (readlnOrNull()?.trim()) {
-            "1" -> handle(client.send(ClientMessage.Status))
-            "2" -> handle(client.send(ClientMessage.Status))
-            "3" -> listenTelemetry(client)
+            "1" -> handle(client.send(ClientMessage.Status), state)
+            "2" -> handle(client.send(ClientMessage.Status), state)
+            "3" -> listenTelemetry(client, state)
             "0" -> return
             else -> println("Opcion no valida")
         }
@@ -30,6 +30,7 @@ fun observerMenu(client: TlsClient, state: ClientState) {
 fun pilotMenu(client: TlsClient, state: ClientState) {
     println("--- Menu piloto ---")
     while (true) {
+        drainPending(client, state) // recoge TURN_GRANTED/telemetria pendientes
         val inQueue = state.queuePosition != null
         val active = state.token != null
         println("1) Entrar en la cola")
@@ -40,17 +41,23 @@ fun pilotMenu(client: TlsClient, state: ClientState) {
         when (readlnOrNull()?.trim()) {
             "1" -> {
                 val response = client.send(ClientMessage.JoinQueue)
-                handle(response)
-                if (response is ServerMessage.QueueJoined) state.queuePosition = response.position
+                handle(response, state)
+                if (response is ServerMessage.QueueJoined) {
+                    state.queuePosition = response.position
+                    // el servidor puede enviar TURN_GRANTED justo despues
+                    drainPending(client, state)
+                }
             }
             "2" -> if (inQueue) {
-                handle(client.send(ClientMessage.LeaveQueue))
+                handle(client.send(ClientMessage.LeaveQueue), state)
                 state.queuePosition = null
+                state.token = null
             }
             "3" -> if (active) sendFlightCommand(client, state)
             "4" -> if (active) {
-                handle(client.send(ClientMessage.Release(state.token!!)))
+                handle(client.send(ClientMessage.Release(state.token!!)), state)
                 state.token = null
+                state.queuePosition = null
             }
             "0" -> return
             else -> println("Opcion no valida")
@@ -60,7 +67,7 @@ fun pilotMenu(client: TlsClient, state: ClientState) {
 
 /** Envia un comando de vuelo con el token del turno y muestra el resultado. */
 private fun sendFlightCommand(client: TlsClient, state: ClientState) {
-    print("Comando de vuelo (takeoff, land, up, down, ...): ")
+    print("Comando de vuelo (takeoff, land, up, down, left, right, forward, backward, cw, ccw): ")
     val command = readlnOrNull()?.trim().orEmpty()
     val token = state.token ?: return
     val response = client.send(ClientMessage.FlightCommand(command, token))
@@ -73,26 +80,40 @@ private fun sendFlightCommand(client: TlsClient, state: ClientState) {
 }
 
 /** Escucha actualizaciones de telemetria y las muestra. */
-private fun listenTelemetry(client: TlsClient) {
-    println("Escuchando telemetria (Ctrl+C para salir del menu)...")
+private fun listenTelemetry(client: TlsClient, state: ClientState) {
+    println("Escuchando telemetria (pulsa Enter para volver)...")
     while (true) {
-        val response = client.receive() ?: break
-        when (response) {
-            is ServerMessage.TelemetryUpdate -> println("Telemetria: ${response.telemetry.toTelloFormat()}")
-            is ServerMessage.QueueUpdate -> printQueue(response)
-            is ServerMessage.DroneStatus -> printDroneStatus(response)
-            is ServerMessage.Error -> println("Error: ${response.message}")
-            else -> {}
-        }
+        val response = client.receive(timeoutMs = 1000) ?: continue
+        handle(response, state)
+        if (System.`in`.available() > 0) { readlnOrNull(); return }
     }
 }
 
-private fun handle(response: ServerMessage?) {
+/** Drena mensajes push pendientes (p. ej. TURN_GRANTED tras entrar en la cola). */
+private fun drainPending(client: TlsClient, state: ClientState) {
+    while (true) {
+        val msg = client.receive(timeoutMs = 150) ?: break
+        handle(msg, state)
+    }
+}
+
+private fun handle(response: ServerMessage?, state: ClientState) {
     when (response) {
         is ServerMessage.DroneStatus -> printDroneStatus(response)
         is ServerMessage.QueueUpdate -> printQueue(response)
         is ServerMessage.QueueJoined -> printQueueJoined(response)
         is ServerMessage.QueueLeft -> println("Has salido de la cola")
+        is ServerMessage.TurnGranted -> {
+            state.token = response.token
+            println("Turno concedido. Ya puedes volar (token activo).")
+        }
+        is ServerMessage.TurnRevoked -> {
+            state.token = null
+            state.queuePosition = null
+            println("Turno revocado: ${response.reason}")
+        }
+        is ServerMessage.Released -> println("Turno liberado")
+        is ServerMessage.TelemetryUpdate -> println("Telemetria: ${response.telemetry.toTelloFormat()}")
         is ServerMessage.Error -> println("Error: ${response.message}")
         null -> println("Sin respuesta del servidor")
         else -> println("Respuesta inesperada")

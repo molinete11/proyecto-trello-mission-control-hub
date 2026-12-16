@@ -13,7 +13,7 @@ import javax.net.ssl.TrustManager
 import javax.net.ssl.X509TrustManager
 
 /**
- * Cliente TLS (RA3/RA5): conecta al broker con SSLSocket y hace el login.
+ * Cliente TLS: conecta al broker con SSLSocket y hace el login.
  * Confia en el certificado autofirmado del servidor.
  */
 class TlsClient(
@@ -41,9 +41,16 @@ class TlsClient(
     }
 
     /** Lee el siguiente mensaje del servidor (respuesta o push). */
-    fun receive(): ServerMessage? {
-        val line = reader.readLine() ?: return null
-        return ServerMessage.parse(line)
+    fun receive(timeoutMs: Int = 0): ServerMessage? {
+        if (timeoutMs > 0) socket.soTimeout = timeoutMs
+        return try {
+            val line = reader.readLine() ?: return null
+            ServerMessage.parse(line)
+        } catch (_: java.net.SocketTimeoutException) {
+            null
+        } finally {
+            if (timeoutMs > 0) socket.soTimeout = 0
+        }
     }
 
     fun close() {
