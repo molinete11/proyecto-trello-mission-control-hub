@@ -12,7 +12,7 @@ import kotlinx.coroutines.launch
 import java.time.Instant
 
 /**
- * Watchdog de conexion (RA2): cada WATCHDOG_PERIOD_MS comprueba si el dron
+ * Watchdog de conexion: cada WATCHDOG_PERIOD_MS comprueba si el dron
  * sigue enviando telemetria. Si se pierde la comunicacion durante mas de
  * WATCHDOG_TIMEOUT_MS, aterriza el dron (land) y revoca el turno del piloto.
  */
@@ -39,7 +39,7 @@ class ConnectionWatchdog(
         if (silentFor > Config.WATCHDOG_TIMEOUT_MS && droneState.flying) {
             println("[watchdog] sin telemetria hace ${silentFor}ms -> aterrizaje de seguridad")
             droneState.flying = false
-            drone.sendCommand("land")
+            drone.landIfFlying()
             val user = queue.revokeActive("perdida de comunicacion con el dron")
             user?.let { println("[watchdog] turno revocado a $user") }
         }

@@ -7,7 +7,7 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 
 /**
- * Servicio de usuarios (RA5): carga los usuarios de un fichero local y valida
+ * Servicio de usuarios: carga los usuarios de un fichero local y valida
  * credenciales con SHA-256 + salt.
  *
  * Formato del fichero (un usuario por linea):

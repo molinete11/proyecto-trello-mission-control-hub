@@ -13,7 +13,7 @@ data class HistoryEntry(
 )
 
 /**
- * Registro de ordenes/vuelos del broker (RA4): historial en memoria que
+ * Registro de ordenes/vuelos del broker: historial en memoria que
  * expone la API REST /api/v1/history.
  */
 class HistoryLog {

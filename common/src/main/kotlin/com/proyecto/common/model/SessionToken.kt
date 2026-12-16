@@ -2,7 +2,7 @@ package com.proyecto.common.model
 
 import java.time.Instant
 
-/** Token UUID que habilita el turno de un piloto (RA2/RA5). */
+/** Token UUID que habilita el turno de un piloto. */
 data class SessionToken(
     val token: String,
     val username: String,

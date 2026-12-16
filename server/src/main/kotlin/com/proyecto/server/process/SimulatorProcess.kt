@@ -7,7 +7,7 @@ import java.io.File
 import java.util.concurrent.TimeUnit
 
 /**
- * Lanza el simulador UDP como proceso hijo con ProcessBuilder (RA1) y captura
+ * Lanza el simulador UDP como proceso hijo con ProcessBuilder y captura
  * su stdout/stderr en corrutinas.
  *
  * El simulador se ejecuta directamente con java usando la distribucion
@@ -59,7 +59,7 @@ class SimulatorProcess(private val scope: CoroutineScope) {
         }
     }
 
-    /** Cierra el simulador: SIGTERM, espera y fuerza si es necesario (RA1). */
+    /** Cierra el simulador: SIGTERM, espera y fuerza si es necesario. */
     fun stop() {
         val proc = process ?: return
         if (!proc.isAlive) {

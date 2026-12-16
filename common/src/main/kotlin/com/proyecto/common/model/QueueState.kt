@@ -1,6 +1,6 @@
 package com.proyecto.common.model
 
-/** Posición en la cola FIFO de pilotos (RA2). */
+/** Posición en la cola FIFO de pilotos. */
 data class QueueEntry(
     val username: String,
     val position: Int,

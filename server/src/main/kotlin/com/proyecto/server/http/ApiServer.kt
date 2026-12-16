@@ -10,7 +10,7 @@ import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
 
 /**
- * API REST del broker (RA4): servidor HTTP plano con los endpoints definidos
+ * API REST del broker: servidor HTTP plano con los endpoints definidos
  * en docs/openapi.yaml: /api/v1/queue, /api/v1/history y /api/v1/telemetry.
  */
 class ApiServer(

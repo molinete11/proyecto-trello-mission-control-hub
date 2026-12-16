@@ -1,6 +1,6 @@
 package com.proyecto.common.model
 
-/** Modo de funcionamiento del hub (RA1). */
+/** Modo de funcionamiento del hub. */
 enum class ConnectionMode {
     /** Tello real detectado en 192.168.10.1:8889. */
     REAL,

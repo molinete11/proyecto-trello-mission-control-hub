@@ -10,7 +10,7 @@ import javax.net.ssl.X509TrustManager
 import java.security.cert.X509Certificate
 
 /**
- * Contexto TLS del servidor (RA5).
+ * Contexto TLS del servidor.
  *
  * Usa un keystore PKCS12 con certificado autofirmado incluido en los recursos
  * (server/src/main/resources/keystore.p12).

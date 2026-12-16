@@ -1,6 +1,6 @@
 package com.proyecto.common.model
 
-/** Usuario almacenado localmente con hash salado (RA5). */
+/** Usuario almacenado localmente con hash salado. */
 data class User(
     val username: String,
     val salt: String, // salt aleatorio en hexadecimal
