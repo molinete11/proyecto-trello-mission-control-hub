@@ -1,5 +1,6 @@
 package com.proyecto.server
 
+import com.proyecto.common.model.ConnectionMode
 import com.proyecto.common.model.DroneState
 import com.proyecto.common.protocol.ServerMessage
 import com.proyecto.server.bootstrap.DroneDetector
@@ -36,7 +37,9 @@ fun main() = runBlocking {
     val simulatorProcess = SimulatorProcess(scope)
     simulatorProcess.registerShutdownHook()
 
-    val detection = DroneDetector.detect()
+    // El mismo socket detecta el dron y luego envía los comandos.
+    val drone = DroneUdp(ConnectionMode.SIMULATION)
+    val detection = DroneDetector.detect(drone)
     if (!detection.realDrone) {
         simulatorProcess.start(findProjectRoot())
     }
@@ -45,7 +48,6 @@ fun main() = runBlocking {
     droneState.mode = detection.mode
 
     // --- RA3: UDP con el dron (comandos 8889 y telemetria 8890) ---
-    val drone = DroneUdp(detection.mode)
     val queue = PilotQueue()
     val history = HistoryLog()
     val flightHandler = FlightCommandHandler(queue, drone, droneState)

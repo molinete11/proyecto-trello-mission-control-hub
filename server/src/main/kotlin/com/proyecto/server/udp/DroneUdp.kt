@@ -20,13 +20,14 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Usa un único socket persistente (como los ejemplos del SDK oficial) y
  * serializa los intercambios: un Tello real puede asociar la sesión SDK al
  * puerto de origen, así que no conviene abrir un socket por comando.
+ * La detección del dron real usa ese mismo socket.
  */
-class DroneUdp(private val mode: ConnectionMode) {
+class DroneUdp(initialMode: ConnectionMode = ConnectionMode.SIMULATION) {
 
-    /** Direccion del dron: real (192.168.10.1) o simulador local. */
-    private val droneAddress: InetAddress by lazy {
-        InetAddress.getByName(if (mode == ConnectionMode.REAL) Config.TELLO_IP else "127.0.0.1")
-    }
+    /** Modo actual; la detección lo actualiza al arrancar. */
+    @Volatile
+    var mode: ConnectionMode = initialMode
+        private set
 
     /** true cuando el dron ya está en modo SDK (se envía "command" una vez). */
     private val sdkMode = AtomicBoolean(false)
@@ -36,6 +37,18 @@ class DroneUdp(private val mode: ConnectionMode) {
     private val socket: DatagramSocket by lazy { DatagramSocket() }
 
     /**
+     * Sondea el Tello real con "command" usando el mismo socket que los
+     * comandos. Si responde, pasa a modo REAL y recuerda que ya está en SDK.
+     */
+    suspend fun probeRealTello(): Boolean {
+        val reply = exchange("command", Config.DETECTION_TIMEOUT_MS, addressOf(ConnectionMode.REAL))
+        val real = reply != null
+        mode = if (real) ConnectionMode.REAL else ConnectionMode.SIMULATION
+        if (real) sdkMode.set(true)
+        return real
+    }
+
+    /**
      * Envia un comando de vuelo y devuelve la respuesta del dron ("ok"/"error").
      * Antes del primer comando de vuelo entra en modo SDK con "command".
      * Devuelve null si no hay respuesta dentro del timeout.
@@ -43,20 +56,23 @@ class DroneUdp(private val mode: ConnectionMode) {
     suspend fun sendCommand(command: String): String? {
         val trimmed = command.trim()
         if (!sdkMode.get() && !trimmed.equals("command", ignoreCase = true)) {
-            val handshake = exchange(trimmed = "command", timeoutMs = Config.UDP_REQUEST_TIMEOUT_MS)
+            val handshake = exchange("command", Config.UDP_REQUEST_TIMEOUT_MS, addressOf(mode))
                 ?: return null
             if (!handshake.equals("ok", ignoreCase = true)) return handshake
             sdkMode.set(true)
         }
-        return exchange(trimmed, timeoutFor(trimmed))
+        return exchange(trimmed, timeoutFor(trimmed), addressOf(mode))
     }
 
     /** Envia el comando "command" para entrar en modo SDK del dron. */
     suspend fun enterSdkMode(): String? {
-        val response = exchange("command", Config.UDP_REQUEST_TIMEOUT_MS)
+        val response = exchange("command", Config.UDP_REQUEST_TIMEOUT_MS, addressOf(mode))
         if (response.equals("ok", ignoreCase = true)) sdkMode.set(true)
         return response
     }
+
+    private fun addressOf(targetMode: ConnectionMode): InetAddress =
+        InetAddress.getByName(if (targetMode == ConnectionMode.REAL) Config.TELLO_IP else "127.0.0.1")
 
     /** takeoff/land tardan más: se les da un margen mayor. */
     private fun timeoutFor(command: String): Long =
@@ -69,17 +85,17 @@ class DroneUdp(private val mode: ConnectionMode) {
      * Intercambio UDP completo: descarta respuestas tardías, envía el comando
      * y espera la respuesta hasta [timeoutMs] (null si no llega).
      */
-    private suspend fun exchange(trimmed: String, timeoutMs: Long): String? =
+    private suspend fun exchange(trimmed: String, timeoutMs: Long, target: InetAddress): String? =
         withContext(Dispatchers.IO) {
             exchangeMutex.withLock {
                 val udp = socket
                 discardPending(udp)
                 val bytes = trimmed.toByteArray()
-                udp.send(DatagramPacket(bytes, bytes.size, droneAddress, Config.TELLO_COMMAND_PORT))
-                udp.soTimeout = timeoutMs.toInt()
                 val buffer = ByteArray(512)
                 val response = DatagramPacket(buffer, buffer.size)
                 val reply = runCatching {
+                    udp.send(DatagramPacket(bytes, bytes.size, target, Config.TELLO_COMMAND_PORT))
+                    udp.soTimeout = timeoutMs.toInt()
                     udp.receive(response)
                     String(response.data, 0, response.length).trim()
                 }.getOrNull()
